@@ -1,15 +1,6 @@
 #cloud-config
 hostname: ${HOSTNAME}
 manage_etc_hosts: true
-network:
-  version: 2
-  ethernets:
-    eth0:
-      dhcp4: true
-      optional: false
-    eth1:
-      dhcp4: true
-      optional: false
 packages:
 - avahi-daemon
 apt:
