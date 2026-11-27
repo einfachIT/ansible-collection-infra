@@ -1,7 +1,7 @@
 ---
 # defaults file for pia
 piaas_user: "{{ ansible_user }}"
-piaas_ip_address: "{{ ansible_facts['default_ipv4']['address'] }}"
+piaas_ip_address: "{{ ansible_default_ipv4.address }}"
 piaas_data_dir: "/data"
 piaas_tftp_root: "{{ piaas_data_dir }}/tftpboot"
 piaas_nfs_root: "{{ piaas_data_dir }}/nfs"
