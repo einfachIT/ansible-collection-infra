@@ -41,7 +41,7 @@ warn()  { echo -e "\e[33m⚠ $*\e[0m"; }
 fail()  { echo -e "\e[31m✗ $*\e[0m"; exit 1; }
 
 # ---------------------------------------------------------------------------
-# Schritt 0/5 — System-Abhängigkeiten
+# Schritt 0/5 — System-Abhängigkeiten (inkl. gcc für Linker)
 # ---------------------------------------------------------------------------
 info "Schritt 0/5 — System-Abhängigkeiten prüfen ..."
 
@@ -54,6 +54,40 @@ for cmd in curl file sed; do
         exit 1
     fi
 done
+
+# gcc/cc muss vorhanden sein — Bootlin-GCC braucht den Host-Linker
+info "Host-Compiler (gcc/cc) prüfen ..."
+if command -v gcc &>/dev/null; then
+    ok "gcc gefunden: $(gcc --version 2>&1 | head -1)"
+elif command -v cc &>/dev/null; then
+    ok "cc gefunden: $(cc --version 2>&1 | head -1)"
+else
+    warn "gcc/cc nicht gefunden — installiere ..."
+
+    if command -v apt-get &>/dev/null; then
+        info "apt-get: gcc installiere ..."
+        sudo apt-get update -qq && sudo apt-get install -y -qq gcc >/dev/null 2>&1
+    elif command -v dnf &>/dev/null; then
+        info "dnf: gcc installiere ..."
+        sudo dnf install -y gcc >/dev/null 2>&1
+    elif command -v zypper &>/dev/null; then
+        info "zypper: gcc installiere ..."
+        sudo zypper install -y gcc >/dev/null 2>&1
+    elif command -v yum &>/dev/null; then
+        info "yum: gcc installiere ..."
+        sudo yum install -y gcc >/dev/null 2>&1
+    else
+        fail "Paketmanager nicht erkannt. Manuell gcc installieren."
+    fi
+
+    if command -v gcc &>/dev/null; then
+        ok "gcc installiert: $(gcc --version 2>&1 | head -1)"
+    elif command -v cc &>/dev/null; then
+        ok "cc installiert: $(cc --version 2>&1 | head -1)"
+    else
+        fail "gcc/cc konnte nicht installiert werden."
+    fi
+fi
 
 # ---------------------------------------------------------------------------
 # Schritt 1/5 — rustup (Rust-Installer + rustc + cargo)
