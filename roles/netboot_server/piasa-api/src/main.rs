@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::Path,
     http::StatusCode,
     response::Json,
     routing::{delete, get, post},
@@ -11,12 +11,19 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::OnceLock;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, instrument};
 
 // ---------------------------------------------------------------------------
-// Configuration
+// Global state
 // ---------------------------------------------------------------------------
+
+static STATE: OnceLock<AppState> = OnceLock::new();
+
+fn get_state() -> &'static AppState {
+    STATE.get().expect("AppState not initialized")
+}
 
 #[derive(Debug, Clone)]
 pub struct AppState {
@@ -102,8 +109,6 @@ struct NodeActionPayload {
 // Internal helpers
 // ---------------------------------------------------------------------------
 
-/// Parse a node environment file (one KEY=VALUE per line) into a HashMap.
-/// Mirrors the Python `source_node_env()` function.
 fn source_node_env(data_dir: &std::path::Path, serial: &str) -> HashMap<String, String> {
     let mut env = HashMap::new();
     let node_file = data_dir.join("config").join("nodes").join(serial);
@@ -130,9 +135,6 @@ fn source_node_env(data_dir: &std::path::Path, serial: &str) -> HashMap<String, 
     env
 }
 
-/// Walk the tftpboot directory looking for a symlink that resolves to the
-/// given target path. Mirrors the Python `os.walk` + `os.path.samefile()`
-/// pattern.
 fn walk_tftp_for_target(tftp_root: &std::path::Path, target: &std::path::Path) -> Option<String> {
     for entry in fs::read_dir(tftp_root).ok()?.flatten() {
         let entry_path = entry.path();
@@ -155,7 +157,6 @@ fn walk_tftp_for_target(tftp_root: &std::path::Path, target: &std::path::Path) -
     None
 }
 
-/// Run a command through `sudo` and return success / failure.
 fn run_piasa(args: &[&str]) -> bool {
     let full_args: Vec<&str> = std::iter::once("piaas_instance")
         .chain(args.iter().copied())
@@ -173,12 +174,12 @@ fn run_piasa(args: &[&str]) -> bool {
 }
 
 // ---------------------------------------------------------------------------
-// Handlers – read-only resources
+// Handlers - read-only resources
 // ---------------------------------------------------------------------------
 
-/// GET /api/images – return list of image directories under /data/images
-#[instrument(skip(state))]
-async fn get_images(State(state): State<AppState>) -> Json<Vec<String>> {
+#[instrument]
+async fn get_images() -> Json<Vec<String>> {
+    let state = get_state();
     let images_root = state.images_root();
     if !images_root.exists() {
         return Json(vec![]);
@@ -202,9 +203,8 @@ async fn get_images(State(state): State<AppState>) -> Json<Vec<String>> {
     }
 }
 
-/// GET /api/instances – return list of instances (exclude upper/work/bak)
-#[instrument(skip(state))]
-async fn get_instances(State(state): State<AppState>) -> Json<Vec<String>> {
+async fn get_instances() -> Json<Vec<String>> {
+    let state = get_state();
     let nfs_root = state.nfs_root();
     if !nfs_root.exists() {
         return Json(vec![]);
@@ -234,12 +234,10 @@ async fn get_instances(State(state): State<AppState>) -> Json<Vec<String>> {
     }
 }
 
-/// GET /api/instances/{instance}/image – parse fstab for lowerdir
-#[instrument(skip(state))]
 async fn get_instance_image(
     Path(instance): Path<String>,
-    State(state): State<AppState>,
 ) -> Json<ImageMapping> {
+    let state = get_state();
     let mut image = String::new();
     let fstab_path = state.fstab_path();
     if !fstab_path.exists() {
@@ -266,12 +264,10 @@ async fn get_instance_image(
     Json(ImageMapping { instance, image })
 }
 
-/// GET /api/instances/{instance}/node – walk tftpboot symlinks
-#[instrument(skip(state))]
 async fn get_instance_node(
     Path(instance): Path<String>,
-    State(state): State<AppState>,
 ) -> Json<NodeMapping> {
+    let state = get_state();
     let target = state.nfs_root().join(&instance).join("boot/firmware");
     let tftp_root = state.tftp_root();
     if let Some(serial) = walk_tftp_for_target(&tftp_root, &target) {
@@ -295,18 +291,17 @@ async fn get_instance_node(
     })
 }
 
-/// GET /api/nodes/unassigned – config nodes not in tftpboot
-#[instrument(skip(state))]
-async fn get_unassigned_nodes(State(state): State<AppState>) -> Json<Vec<NodeInfo>> {
+async fn get_unassigned_nodes() -> Json<Vec<NodeInfo>> {
+    let state = get_state();
     let tftp_root = state.tftp_root();
     let nodes_dir = state.nodes_dir();
 
     let tftp_nodes: HashSet<String> = fs::read_dir(&tftp_root)
         .ok()
-        .and_then(|d| {
+        .map(|d| {
             d.filter_map(|e| e.ok())
                 .filter_map(|e| e.file_name().to_str().map(String::from))
-                .collect()
+                .collect::<HashSet<_>>()
         })
         .unwrap_or_default();
 
@@ -341,12 +336,10 @@ async fn get_unassigned_nodes(State(state): State<AppState>) -> Json<Vec<NodeInf
     Json(payload)
 }
 
-/// GET /api/nodes/{serial}/power-state – read PWR_GET_CMD from node env
-#[instrument(skip(state))]
 async fn get_node_power_state(
     Path(serial): Path<String>,
-    State(state): State<AppState>,
 ) -> Json<PowerState> {
+    let state = get_state();
     let env = source_node_env(&state.data_dir, &serial);
     let pwr_get_cmd = match env.get("PWR_GET_CMD") {
         Some(cmd) => cmd.clone(),
@@ -371,24 +364,21 @@ async fn get_node_power_state(
         }
     };
     let output = output.trim().to_string();
-    let state = if output.ends_with('1') {
+    let state_str = if output.ends_with('1') {
         "on"
     } else if output.ends_with('2') {
         "off"
     } else {
         "unknown"
     };
-    Json(PowerState { serial, state: state.to_string() })
+    Json(PowerState { serial, state: state_str.to_string() })
 }
 
 // ---------------------------------------------------------------------------
-// Handlers – mutations / actions
+// Handlers - mutations / actions
 // ---------------------------------------------------------------------------
 
-/// POST /api/instances – create a new instance
-#[instrument(skip(state))]
 async fn create_instance(
-    State(_state): State<AppState>,
     Json(payload): Json<CreatePayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let success = run_piasa(&["create", "--name", &payload.instance, "--image", &payload.image]);
@@ -409,11 +399,8 @@ async fn create_instance(
     Ok(Json(body))
 }
 
-/// DELETE /api/instances/{instance} – delete an instance
-#[instrument(skip(state))]
 async fn delete_instance(
     Path(instance): Path<String>,
-    State(_state): State<AppState>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let success = run_piasa(&["delete", "--name", &instance]);
     if !success {
@@ -433,12 +420,10 @@ async fn delete_instance(
     Ok(Json(body))
 }
 
-/// POST /api/actions/stop – unassign node + power off
-#[instrument(skip(state))]
 async fn stop_node(
-    State(state): State<AppState>,
     Json(payload): Json<NodeActionPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let state = get_state();
     let env = source_node_env(&state.data_dir, &payload.serial);
     if let Some(pwr_off) = env.get("PWR_OFF_CMD") {
         let _ = Command::new("sh")
@@ -467,12 +452,10 @@ async fn stop_node(
     Ok(Json(body))
 }
 
-/// POST /api/actions/start – assign node + power on
-#[instrument(skip(state))]
 async fn start_node(
-    State(state): State<AppState>,
     Json(payload): Json<NodeActionPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
+    let state = get_state();
     let success = run_piasa(&["assign_node", "-n", &payload.instance, "-s", &payload.serial]);
     if !success {
         let body = serde_json::json!({
@@ -499,10 +482,7 @@ async fn start_node(
     Ok(Json(body))
 }
 
-/// POST /api/actions/factory-reset – delete + create
-#[instrument(skip(_state))]
 async fn factory_reset(
-    State(_state): State<AppState>,
     Json(payload): Json<CreatePayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
     let _ = run_piasa(&["delete", "--name", &payload.instance]);
@@ -529,9 +509,7 @@ async fn factory_reset(
 // App construction
 // ---------------------------------------------------------------------------
 
-fn create_router() -> Router<AppState> {
-    let state = AppState::new();
-
+fn create_router() -> Router<()> {
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::Any)
         .allow_methods([
@@ -573,7 +551,6 @@ fn create_router() -> Router<AppState> {
             post(factory_reset),
         )
         .layer(cors)
-        .with_state(state)
 }
 
 #[tokio::main]
@@ -584,6 +561,11 @@ async fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
         )
         .init();
+
+    let state = AppState::new();
+    STATE
+        .set(state)
+        .expect("AppState already initialized");
 
     let app = create_router();
 
@@ -598,7 +580,16 @@ async fn main() {
         }
     };
 
-    if let Err(e) = axum::serve(listener, app).await {
+    info!("Server is ready to accept connections");
+
+    let server = axum::serve(listener, app)
+        .with_graceful_shutdown(async {
+            let mut sigterm = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+                .expect("Failed to create signal handler");
+            sigterm.recv().await;
+        });
+
+    if let Err(e) = server.await {
         error!("Server error: {}", e);
         std::process::exit(1);
     }
