@@ -132,3 +132,93 @@
     src: /usr/local/bin/piaas_instance_netboot
     dest: /usr/local/bin/piaas_instance
     state: link
+
+#-------------------------
+# PIASA API (Rust)
+#-------------------------
+
+- name: Install musl-tools for static compilation
+  ansible.builtin.apt:
+    name: musl-tools
+    state: present
+    update_cache: true
+
+- name: Check if Rust/cargo is installed
+  ansible.builtin.command: which cargo
+  register: cargo_exists
+  changed_on_check: false
+  ignore_errors: true
+
+- name: Install Rust toolchain via rustup
+  ansible.builtin.bash:
+    cmd: curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y
+    creates: /root/.cargo/env
+
+- name: Source cargo env into profile
+  ansible.builtin.lineinfile:
+    path: /etc/profile.d/cargo.sh
+    line: ". /root/.cargo/env"
+    create: true
+    mode: '0644'
+  when: cargo_exists.failed | default(false)
+
+- name: Ensure PIASA API build directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/piasa-api-build"
+    state: directory
+    mode: '0755'
+
+- name: Copy PIASA API Cargo.toml
+  ansible.builtin.copy:
+    src: piasa-api/Cargo.toml
+    dest: "{{ ansible_env.HOME }}/piasa-api-build/Cargo.toml"
+    mode: '0644'
+
+- name: Copy PIASA API main.rs
+  ansible.builtin.copy:
+    src: piasa-api/src/main.rs
+    dest: "{{ ansible_env.HOME }}/piasa-api-build/src/main.rs"
+    mode: '0644'
+
+- name: Ensure .cargo directory for cross-compile config
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/piasa-api-build/.cargo"
+    state: directory
+    mode: '0755'
+
+- name: Copy cargo cross-compile config
+  ansible.builtin.copy:
+    src: piasa-api/.cargo/config.toml
+    dest: "{{ ansible_env.HOME }}/piasa-api-build/.cargo/config.toml"
+    mode: '0644'
+
+- name: Build PIASA API binary (static musl)
+  ansible.builtin.shell: >
+    . /root/.cargo/env &&
+    rustup target add x86_64-unknown-linux-musl &&
+    cd {{ ansible_env.HOME }}/piasa-api-build &&
+    cargo build --release --target x86_64-unknown-linux-musl
+  environment:
+    RUSTFLAGS: "-C target-feature=+crt-static"
+  args:
+    creates: "{{ ansible_env.HOME }}/piasa-api-build/target/x86_64-unknown-linux-musl/release/piasa-api"
+
+- name: Install PIASA API binary
+  ansible.builtin.copy:
+    src: "{{ ansible_env.HOME }}/piasa-api-build/target/x86_64-unknown-linux-musl/release/piasa-api"
+    dest: /usr/local/bin/piasa-api
+    mode: '0755'
+    remote_src: true
+
+- name: Install PIASA API systemd service
+  ansible.builtin.copy:
+    src: piasa-api.service
+    dest: /etc/systemd/system/piasa-api.service
+    mode: '0644'
+
+- name: Enable and start PIASA API service
+  ansible.builtin.systemd:
+    name: piasa-api
+    enabled: true
+    state: started
+    daemon_reload: true
