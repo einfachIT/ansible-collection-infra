@@ -1,0 +1,102 @@
+#!/usr/bin/env bash
+
+set -Eeuo pipefail
+
+#-------------------------
+# Config
+#-------------------------
+IMAGES_ROOT="{{ piaas_images_root }}"
+LOCK_FILE="/var/lock/piaas_image.lock"
+
+#-------------------------
+# Variables (set during execution)
+#-------------------------
+LOOP_DEV=""
+MOUNT_POINT=""
+
+#-------------------------
+# Logging
+#-------------------------
+log() { printf '%s [%s] %s\n' "$(date -Is)" "${1}" "${2}" >&2; }
+info()  { log "INFO" "$1"; }
+error() { log "ERROR" "$1"; }
+
+#-------------------------
+# Cleanup on error or signal
+#-------------------------
+cleanup() {
+  local exit_code=$?
+  if [[ -n "${LOOP_DEV}" ]]; then
+    info "Detaching loop device: ${LOOP_DEV}"
+    losetup -d "${LOOP_DEV}" 2>/dev/null || true
+  fi
+  if [[ -n "${MOUNT_POINT}" ]]; then
+    if mountpoint -q -- "${MOUNT_POINT}/boot/firmware" 2>/dev/null; then
+      umount "${MOUNT_POINT}/boot/firmware" 2>/dev/null || true
+    fi
+    if mountpoint -q -- "${MOUNT_POINT}" 2>/dev/null; then
+      umount "${MOUNT_POINT}" 2>/dev/null || true
+    fi
+    rm -rf -- "${MOUNT_POINT}" 2>/dev/null || true
+  fi
+  exit "${exit_code}"
+}
+trap cleanup ERR INT TERM
+
+#-------------------------
+# Main
+#-------------------------
+if [[ "$1" == "_"* ]]; then
+  echo "Unknown subcommand: $1"
+  exit 1
+fi
+
+# Serialize operations to avoid races
+exec 9> "${LOCK_FILE}"
+flock -x -w 30 9 || { error "Could not acquire lock"; exit 1; }
+
+function install() {
+  declare -A args=(
+    ["name"]=""
+    ["url"]=""
+  )
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --name|-n)
+        args["name"]="$2"
+        shift 2
+        ;;
+      --url|-u)
+        args["url"]="$2"
+        shift 2
+        ;;
+      *)
+        echo "Unknown option: $1"
+        exit 1
+        ;;
+    esac
+  done
+
+  if [ ! -d "${IMAGES_ROOT}/${args["name"]}" ]; then
+    mkdir -p "${MOUNT_POINT:=/mnt/${args["name"]}}"
+    curl -f "${args["url"]}" -o  "${IMAGES_ROOT}/${args["name"]}.img.xz"
+    cd "${IMAGES_ROOT}"
+    unxz "${args["name"]}.img.xz"
+    mkdir -p "${IMAGES_ROOT}/${args["name"]}"
+
+    LOOP_DEV=$(losetup -fP --show "${IMAGES_ROOT}/${args["name"]}.img")
+    mount -o ro -t ext4 "${LOOP_DEV}p2" "${MOUNT_POINT}"
+    mount -o ro -t vfat "${LOOP_DEV}p1" "${MOUNT_POINT}/boot/firmware"
+    rsync -a "${MOUNT_POINT}/" "${IMAGES_ROOT}/${args["name"]}"
+    umount "${MOUNT_POINT}/boot/firmware"
+    umount "${MOUNT_POINT}"
+    losetup -d "${LOOP_DEV}"
+    rm -rf -- "${MOUNT_POINT}"
+    rm -f "${args["name"]}.img"
+  else
+    info "image with name ${args["name"]} already exists"
+  fi
+}
+
+install "$@"
