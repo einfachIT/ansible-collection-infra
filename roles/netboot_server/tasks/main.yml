@@ -106,32 +106,33 @@
     mode: 0744
 
 #-------------------------
-# CLI Tools: piaas_image_netboot & piaas_instance_netboot
+# CLI Tools: piaas_image & piaas_instance (netboot version)
+# Old versions are renamed to *_legacy before overwrite
 #-------------------------
 
-- name: Install piaas_image_netboot script
-  ansible.builtin.template:
-    src: "piaas_image_netboot.j2"
-    dest: /usr/local/bin/piaas_image_netboot
-    mode: '0755'
+- name: Backup old piaas_image script to legacy
+  ansible.builtin.command: mv /usr/local/bin/piaas_image /usr/local/bin/piaas_image_legacy
+  args:
+    creates: /usr/local/bin/piaas_image_legacy
+  ignore_errors: true
 
-- name: Install piaas_instance_netboot script
-  ansible.builtin.template:
-    src: "piaas_instance_netboot.j2"
-    dest: /usr/local/bin/piaas_instance_netboot
-    mode: '0755'
+- name: Backup old piaas_instance script to legacy
+  ansible.builtin.command: mv /usr/local/bin/piaas_instance /usr/local/bin/piaas_instance_legacy
+  args:
+    creates: /usr/local/bin/piaas_instance_legacy
+  ignore_errors: true
 
-- name: Create piaas_image symlink
-  ansible.builtin.file:
-    src: /usr/local/bin/piaas_image_netboot
+- name: Install piaas_image script
+  ansible.builtin.template:
+    src: "piaas_image.j2"
     dest: /usr/local/bin/piaas_image
-    state: link
+    mode: '0755'
 
-- name: Create piaas_instance symlink
-  ansible.builtin.file:
-    src: /usr/local/bin/piaas_instance_netboot
+- name: Install piaas_instance script
+  ansible.builtin.template:
+    src: "piaas_instance.j2"
     dest: /usr/local/bin/piaas_instance
-    state: link
+    mode: '0755'
 
 #-------------------------
 # PIASA API (Rust)
