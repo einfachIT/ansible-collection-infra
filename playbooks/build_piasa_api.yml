@@ -6,8 +6,6 @@
 #   2. Outputs the static binary to dist/piasa-api
 #   3. Can later be extended to upload/publish the artifact
 #
-# Later, the role's get_url task points to the published artifact URL.
-#
 # Usage:
 #   ansible-playbook playbooks/build_piasa_api.yml
 #
@@ -28,15 +26,21 @@
       ansible.builtin.command: docker info
       register: docker_check
       changed_when: false
-      failed_when: docker_check.rc != 0
-      failed_when_msg: "Docker is not running. Please start Docker and retry."
+
+    - name: Fail if Docker is not running
+      ansible.builtin.fail:
+        msg: "Docker is not running. Please start Docker and retry."
+      when: docker_check.rc != 0
 
     - name: Check source directory exists
       ansible.builtin.stat:
         path: "{{ api_source_dir }}"
       register: api_source
-      failed_when: not api_source.stat.exists
-      failed_when_msg: "PIASA API source not found at {{ api_source_dir }}"
+
+    - name: Fail if source directory not found
+      ansible.builtin.fail:
+        msg: "PIASA API source not found at {{ api_source_dir }}"
+      when: not api_source.stat.exists
 
     - name: Create dist directory
       ansible.builtin.file:
@@ -54,12 +58,15 @@
       args:
         creates: "{{ dist_dir }}/piasa-api"
 
-    - name: Verify binary was built
+    - name: Check if binary was built
       ansible.builtin.stat:
         path: "{{ dist_dir }}/{{ binary_name }}"
       register: binary_check
-      failed_when: not binary_check.stat.exists
-      failed_when_msg: "Binary was not found at {{ dist_dir }}/{{ binary_name }}"
+
+    - name: Fail if binary was not built
+      ansible.builtin.fail:
+        msg: "Binary was not found at {{ dist_dir }}/{{ binary_name }}"
+      when: not binary_check.stat.exists
 
     - name: Show binary details
       ansible.builtin.command: ls -lh "{{ dist_dir }}/{{ binary_name }}"
