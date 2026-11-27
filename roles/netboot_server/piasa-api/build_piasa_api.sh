@@ -56,36 +56,40 @@ for cmd in curl file sed; do
 done
 
 # gcc/cc muss vorhanden sein — Bootlin-GCC braucht den Host-Linker
-info "Host-Compiler (gcc/cc) prüfen ..."
-if command -v gcc &>/dev/null; then
-    ok "gcc gefunden: $(gcc --version 2>&1 | head -1)"
-elif command -v cc &>/dev/null; then
-    ok "cc gefunden: $(cc --version 2>&1 | head -1)"
+# pkg-config wird von Rust-Crates (openssl, ring, …) zur Build-Zeit benötigt
+# build-essential bringt gcc, g++, make, pkg-config, libc-dev …
+info "Build-Environment (gcc, make, pkg-config) prüfen …"
+
+if command -v gcc &>/dev/null && command -v pkg-config &>/dev/null; then
+    ok "gcc: $(gcc --version 2>&1 | head -1)"
+    ok "pkg-config: $(pkg-config --version 2>&1 | head -1)"
 else
-    warn "gcc/cc nicht gefunden — installiere ..."
+    warn "gcc oder pkg-config fehlt — installiere build-essential …"
 
     if command -v apt-get &>/dev/null; then
-        info "apt-get: gcc installiere ..."
-        sudo apt-get update -qq && sudo apt-get install -y -qq gcc >/dev/null 2>&1
+        info "apt-get: build-essential pkg-config installiere …"
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq build-essential pkg-config >/dev/null 2>&1
     elif command -v dnf &>/dev/null; then
-        info "dnf: gcc installiere ..."
-        sudo dnf install -y gcc >/dev/null 2>&1
+        info "dnf: Development Tools + pkgconfig installiere …"
+        sudo dnf groupinstall -y -q "Development Tools" >/dev/null 2>&1
+        sudo dnf install -y -q pkgconfig >/dev/null 2>&1
     elif command -v zypper &>/dev/null; then
-        info "zypper: gcc installiere ..."
-        sudo zypper install -y gcc >/dev/null 2>&1
+        info "zypper: gcc + make + pkg-config installiere …"
+        sudo zypper install -y -n gcc make automake pkg-config >/dev/null 2>&1
     elif command -v yum &>/dev/null; then
-        info "yum: gcc installiere ..."
-        sudo yum install -y gcc >/dev/null 2>&1
+        info "yum: gcc + make + pkgconfig installiere …"
+        sudo yum groupinstall -y -q "Development Tools" >/dev/null 2>&1
+        sudo yum install -y -q pkgconfig >/dev/null 2>&1
     else
-        fail "Paketmanager nicht erkannt. Manuell gcc installieren."
+        fail "Paketmanager nicht erkannt — manuell installieren."
     fi
 
-    if command -v gcc &>/dev/null; then
-        ok "gcc installiert: $(gcc --version 2>&1 | head -1)"
-    elif command -v cc &>/dev/null; then
-        ok "cc installiert: $(cc --version 2>&1 | head -1)"
+    if command -v gcc &>/dev/null && command -v pkg-config &>/dev/null; then
+        ok "gcc: $(gcc --version 2>&1 | head -1)"
+        ok "pkg-config: $(pkg-config --version 2>&1 | head -1)"
     else
-        fail "gcc/cc konnte nicht installiert werden."
+        fail "Build-Environment konnte nicht installiert werden."
     fi
 fi
 
