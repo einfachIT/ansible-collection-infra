@@ -35,10 +35,10 @@
     mode: "0644"
     content: '# mount configuration for the piaas'
 
-- name: Copy cli scripts
+- name: Copy cli scripts to legacy
   ansible.builtin.template:
     src: "{{ item }}.j2"
-    dest: "/usr/sbin/{{ item }}"
+    dest: "/usr/sbin/{{ item }}_legacy"
     owner: root
     group: root
     mode: '0744'

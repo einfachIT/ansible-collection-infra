@@ -107,20 +107,7 @@
 
 # -------------------------
 # CLI Tools: piaas_image & piaas_instance (netboot version)
-# Old versions are renamed to *_legacy before overwrite
 # -------------------------
-
-- name: Backup old piaas_image script to legacy
-  ansible.builtin.command: mv /usr/local/bin/piaas_image /usr/local/bin/piaas_image_legacy
-  args:
-    creates: /usr/local/bin/piaas_image_legacy
-  ignore_errors: true
-
-- name: Backup old piaas_instance script to legacy
-  ansible.builtin.command: mv /usr/local/bin/piaas_instance /usr/local/bin/piaas_instance_legacy
-  args:
-    creates: /usr/local/bin/piaas_instance_legacy
-  ignore_errors: true
 
 - name: Install piaas_image script
   ansible.builtin.template:
