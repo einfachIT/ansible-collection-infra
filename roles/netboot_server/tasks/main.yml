@@ -136,18 +136,17 @@
 
 # -------------------------
 # PIASA API (Rust)
-# The binary is expected to be downloaded first via:
+# The binary is expected to be built first via:
 #   ansible-playbook playbooks/build_piasa_api.yml
-# Then deployed with get_url pointing to the published artifact.
-# Configure via variable: piaas_api_binary_url
+# The build playbook puts it into dist/piasa-api.
+# The role copies it from there.
 # -------------------------
 
 - name: Deploy PIASA API binary (static musl)
-  ansible.builtin.get_url:
-    url: "{{ piaas_api_binary_url }}"
+  ansible.builtin.copy:
+    src: dist/piasa-api
     dest: /usr/local/bin/piasa-api
     mode: '0755'
-    timeout: 60
 
 - name: Install PIASA API systemd service
   ansible.builtin.copy:
