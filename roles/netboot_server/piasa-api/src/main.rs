@@ -14,6 +14,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, instrument};
+use utoipa::ToSchema;
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -67,13 +68,13 @@ impl AppState {
 // Request / Response schemas (mirrors the Python pydantic models)
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 struct ImageMapping {
     instance: String,
     image: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 struct NodeMapping {
     instance: String,
     mapped: bool,
@@ -81,25 +82,25 @@ struct NodeMapping {
     info: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 struct NodeInfo {
     serial: String,
     info: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
 struct PowerState {
     serial: String,
     state: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct CreatePayload {
     instance: String,
     image: String,
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, ToSchema)]
 struct NodeActionPayload {
     instance: String,
     serial: String,
@@ -177,6 +178,14 @@ fn run_piasa(args: &[&str]) -> bool {
 // Handlers - read-only resources
 // ---------------------------------------------------------------------------
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/images",
+    method = get,
+    responses(
+        (status = 200, description = "List of available images", body = Vec<String>),
+    ),
+)]
 #[instrument]
 async fn get_images() -> Json<Vec<String>> {
     let state = get_state();
@@ -203,6 +212,14 @@ async fn get_images() -> Json<Vec<String>> {
     }
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/instances",
+    method = get,
+    responses(
+        (status = 200, description = "List of instances", body = Vec<String>),
+    ),
+)]
 async fn get_instances() -> Json<Vec<String>> {
     let state = get_state();
     let nfs_root = state.nfs_root();
@@ -234,6 +251,17 @@ async fn get_instances() -> Json<Vec<String>> {
     }
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/instances/{instance}/image",
+    method = get,
+    params(
+        ("instance" = String, Path, description = "Instance name"),
+    ),
+    responses(
+        (status = 200, description = "Image mapping for the instance", body = ImageMapping),
+    ),
+)]
 async fn get_instance_image(
     Path(instance): Path<String>,
 ) -> Json<ImageMapping> {
@@ -264,6 +292,17 @@ async fn get_instance_image(
     Json(ImageMapping { instance, image })
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/instances/{instance}/node",
+    method = get,
+    params(
+        ("instance" = String, Path, description = "Instance name"),
+    ),
+    responses(
+        (status = 200, description = "Node mapping for the instance", body = NodeMapping),
+    ),
+)]
 async fn get_instance_node(
     Path(instance): Path<String>,
 ) -> Json<NodeMapping> {
@@ -291,6 +330,14 @@ async fn get_instance_node(
     })
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/nodes/unassigned",
+    method = get,
+    responses(
+        (status = 200, description = "List of unassigned nodes", body = Vec<NodeInfo>),
+    ),
+)]
 async fn get_unassigned_nodes() -> Json<Vec<NodeInfo>> {
     let state = get_state();
     let tftp_root = state.tftp_root();
@@ -336,6 +383,17 @@ async fn get_unassigned_nodes() -> Json<Vec<NodeInfo>> {
     Json(payload)
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/nodes/{serial}/power-state",
+    method = get,
+    params(
+        ("serial" = String, Path, description = "Node serial number"),
+    ),
+    responses(
+        (status = 200, description = "Power state of the node", body = PowerState),
+    ),
+)]
 async fn get_node_power_state(
     Path(serial): Path<String>,
 ) -> Json<PowerState> {
@@ -378,6 +436,16 @@ async fn get_node_power_state(
 // Handlers - mutations / actions
 // ---------------------------------------------------------------------------
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/instances",
+    method = post,
+    request_body = CreatePayload,
+    responses(
+        (status = 200, description = "Instance created successfully", body = serde_json::Value),
+        (status = 500, description = "Internal server error", body = serde_json::Value),
+    ),
+)]
 async fn create_instance(
     Json(payload): Json<CreatePayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -399,6 +467,18 @@ async fn create_instance(
     Ok(Json(body))
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/instances/{instance}",
+    method = delete,
+    params(
+        ("instance" = String, Path, description = "Instance name"),
+    ),
+    responses(
+        (status = 200, description = "Instance deleted successfully", body = serde_json::Value),
+        (status = 500, description = "Internal server error", body = serde_json::Value),
+    ),
+)]
 async fn delete_instance(
     Path(instance): Path<String>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -420,6 +500,16 @@ async fn delete_instance(
     Ok(Json(body))
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/actions/stop",
+    method = post,
+    request_body = NodeActionPayload,
+    responses(
+        (status = 200, description = "Node stopped and unassigned", body = serde_json::Value),
+        (status = 500, description = "Internal server error", body = serde_json::Value),
+    ),
+)]
 async fn stop_node(
     Json(payload): Json<NodeActionPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -452,6 +542,16 @@ async fn stop_node(
     Ok(Json(body))
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/actions/start",
+    method = post,
+    request_body = NodeActionPayload,
+    responses(
+        (status = 200, description = "Node started and assigned", body = serde_json::Value),
+        (status = 500, description = "Internal server error", body = serde_json::Value),
+    ),
+)]
 async fn start_node(
     Json(payload): Json<NodeActionPayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -482,6 +582,16 @@ async fn start_node(
     Ok(Json(body))
 }
 
+#[utoipa::path(
+    tag = "piasa",
+    path = "/api/actions/factory-reset",
+    method = post,
+    request_body = CreatePayload,
+    responses(
+        (status = 200, description = "Instance factory reset successfully", body = serde_json::Value),
+        (status = 500, description = "Internal server error", body = serde_json::Value),
+    ),
+)]
 async fn factory_reset(
     Json(payload): Json<CreatePayload>,
 ) -> Result<Json<serde_json::Value>, (StatusCode, Json<serde_json::Value>)> {
@@ -506,10 +616,49 @@ async fn factory_reset(
 }
 
 // ---------------------------------------------------------------------------
+// API Documentation
+// ---------------------------------------------------------------------------
+
+mod api_doc {
+    use super::*;
+
+    #[derive(utoipa::OpenApi)]
+    #[openapi(
+        paths(
+            super::get_images,
+            super::get_instances,
+            super::create_instance,
+            super::delete_instance,
+            super::get_instance_image,
+            super::get_instance_node,
+            super::get_unassigned_nodes,
+            super::get_node_power_state,
+            super::stop_node,
+            super::start_node,
+            super::factory_reset,
+        ),
+        components(schemas(
+            ImageMapping,
+            NodeMapping,
+            NodeInfo,
+            PowerState,
+            CreatePayload,
+            NodeActionPayload,
+        )),
+        tags(
+            (name = "piasa", description = "PIASA management API endpoints"),
+        ),
+    )]
+    pub struct ApiDoc;
+}
+
+// ---------------------------------------------------------------------------
 // App construction
 // ---------------------------------------------------------------------------
 
-fn create_router() -> Router<()> {
+fn create_router() -> Router {
+    let doc = api_doc::ApiDoc::openapi();
+
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::Any)
         .allow_methods([
@@ -526,7 +675,12 @@ fn create_router() -> Router<()> {
             axum::http::header::ORIGIN,
         ]);
 
+    let swagger_ui = utoipa_swagger_ui::SwaggerUi::new("/swagger")
+        .with_url("/", utoipa_swagger_ui::OASUrl::new("PIASA API", "/api-docs/openapi.json"));
+
     Router::new()
+        .merge(utoipa_redoc::RedocWithOpenApi::new("/redoc", doc))
+        .merge(swagger_ui)
         .route("/api/images", get(get_images))
         .route("/api/instances", get(get_instances))
         .route("/api/instances", post(create_instance))
