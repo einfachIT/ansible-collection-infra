@@ -1,0 +1,28 @@
+# Build the PIASA API Rust binary in a containerized environment.
+# This Dockerfile is NOT part of the Ansible role — it belongs to the
+# build playbook that compiles the binary on localhost (or CI).
+#
+# Usage from the role's piasa-api directory:
+#   docker build -f Dockerfile.build -o dist .
+#
+# Or via the Ansible playbook:
+#   ansible-playbook playbooks/build_piasa_api.yml
+FROM rust:1.85-slim-bookworm
+
+# Install musl tools for static linking
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends musl-tools musl-dev && \
+    rm -rf /var/lib/apt/lists/*
+
+# Add musl target for cross-compilation
+RUN rustup target add x86_64-unknown-linux-musl
+
+WORKDIR /build
+
+COPY . .
+
+# Build static binary
+RUN cargo build --release --target x86_64-unknown-linux-musl
+
+# Copy binary to /out (used by -o mount in docker build)
+RUN cp /build/target/x86_64-unknown-linux-musl/release/piasa-api /out/piasa-api 2>/dev/null || true
