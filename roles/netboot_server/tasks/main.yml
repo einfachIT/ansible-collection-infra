@@ -105,10 +105,10 @@
     dest: "{{ piaas_config_root }}/"
     mode: 0744
 
-#-------------------------
+# -------------------------
 # CLI Tools: piaas_image & piaas_instance (netboot version)
 # Old versions are renamed to *_legacy before overwrite
-#-------------------------
+# -------------------------
 
 - name: Backup old piaas_image script to legacy
   ansible.builtin.command: mv /usr/local/bin/piaas_image /usr/local/bin/piaas_image_legacy
@@ -134,9 +134,9 @@
     dest: /usr/local/bin/piaas_instance
     mode: '0755'
 
-#-------------------------
+# -------------------------
 # PIASA API (Rust)
-#-------------------------
+# -------------------------
 
 - name: Install musl-tools for static compilation
   ansible.builtin.apt:
@@ -147,7 +147,7 @@
 - name: Check if Rust/cargo is installed
   ansible.builtin.command: which cargo
   register: cargo_exists
-  changed_on_check: false
+  changed_when: false
   ignore_errors: true
 
 - name: Install Rust toolchain via rustup
