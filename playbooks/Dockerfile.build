@@ -1,28 +1,36 @@
-# Build the PIASA API Rust binary in a containerized environment.
-# This Dockerfile is NOT part of the Ansible role — it belongs to the
-# build playbook that compiles the binary on localhost (or CI).
+# Cross-compile PIASA API for Raspberry Pi 4 (64-bit)
+# Host: x86_64 (Ansible, CI)  →  Target: aarch64 (Pi 4)
 #
-# Usage from the role's piasa-api directory:
-#   docker build -f Dockerfile.build -o dist .
-#
-# Or via the Ansible playbook:
+# Usage:
 #   ansible-playbook playbooks/build_piasa_api.yml
-FROM rust:1.85-slim-bookworm
+#
+# Or manually:
+#   mkdir -p dist
+#   docker build \
+#     --network host \
+#     -f playbooks/Dockerfile.build \
+#     -o type=local,dest=dist \
+#     roles/netboot_server/piasa-api
+#
+# Result: dist/piasa-api (static ARM64 binary for Raspberry Pi 4 64-bit)
 
-# Install musl tools for static linking
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends musl-tools musl-dev && \
-    rm -rf /var/lib/apt/lists/*
+# ---- Stage 1: Build ----
+FROM rust:1.85-slim-bookworm AS builder
 
-# Add musl target for cross-compilation
-RUN rustup target add x86_64-unknown-linux-musl
+# Download aarch64 musl cross-compiler (pre-built from musl.cc)
+RUN wget -q https://musl.cc/aarch64-linux-musl-cross.tgz && \
+    tar xzf aarch64-linux-musl-cross.tgz -C /opt && \
+    rm aarch64-linux-musl-cross.tgz
+
+ENV PATH="/opt/aarch64-linux-musl-cross/bin:${PATH}"
+RUN rustup target add aarch64-unknown-linux-musl
 
 WORKDIR /build
-
 COPY . .
 
-# Build static binary
-RUN cargo build --release --target x86_64-unknown-linux-musl
+RUN RUSTFLAGS="-C target-feature=+crt-static" \
+    cargo build --release --target aarch64-unknown-linux-musl
 
-# Copy binary to /out (used by -o mount in docker build)
-RUN cp /build/target/x86_64-unknown-linux-musl/release/piasa-api /out/piasa-api 2>/dev/null || true
+# ---- Stage 2: Output binary ----
+FROM scratch
+COPY --from=builder /build/target/aarch64-unknown-linux-musl/release/piasa-api /piasa-api
