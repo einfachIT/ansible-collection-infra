@@ -1,7 +1,7 @@
 use axum::{
     extract::Path,
     http::StatusCode,
-    response::Json,
+    response::{Html, IntoResponse, Json},
     routing::{delete, get, post},
     Router,
 };
@@ -14,7 +14,7 @@ use std::process::Command;
 use std::sync::OnceLock;
 use tower_http::cors::CorsLayer;
 use tracing::{error, info, instrument};
-use utoipa::ToSchema;
+use utoipa::{OpenApi, ToSchema};
 
 // ---------------------------------------------------------------------------
 // Global state
@@ -179,9 +179,9 @@ fn run_piasa(args: &[&str]) -> bool {
 // ---------------------------------------------------------------------------
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/images",
-    method = get,
     responses(
         (status = 200, description = "List of available images", body = Vec<String>),
     ),
@@ -213,9 +213,9 @@ async fn get_images() -> Json<Vec<String>> {
 }
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/instances",
-    method = get,
     responses(
         (status = 200, description = "List of instances", body = Vec<String>),
     ),
@@ -252,9 +252,9 @@ async fn get_instances() -> Json<Vec<String>> {
 }
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/instances/{instance}/image",
-    method = get,
     params(
         ("instance" = String, Path, description = "Instance name"),
     ),
@@ -293,9 +293,9 @@ async fn get_instance_image(
 }
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/instances/{instance}/node",
-    method = get,
     params(
         ("instance" = String, Path, description = "Instance name"),
     ),
@@ -331,9 +331,9 @@ async fn get_instance_node(
 }
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/nodes/unassigned",
-    method = get,
     responses(
         (status = 200, description = "List of unassigned nodes", body = Vec<NodeInfo>),
     ),
@@ -384,9 +384,9 @@ async fn get_unassigned_nodes() -> Json<Vec<NodeInfo>> {
 }
 
 #[utoipa::path(
+    get,
     tag = "piasa",
     path = "/api/nodes/{serial}/power-state",
-    method = get,
     params(
         ("serial" = String, Path, description = "Node serial number"),
     ),
@@ -437,9 +437,9 @@ async fn get_node_power_state(
 // ---------------------------------------------------------------------------
 
 #[utoipa::path(
+    post,
     tag = "piasa",
     path = "/api/instances",
-    method = post,
     request_body = CreatePayload,
     responses(
         (status = 200, description = "Instance created successfully", body = serde_json::Value),
@@ -468,9 +468,9 @@ async fn create_instance(
 }
 
 #[utoipa::path(
+    delete,
     tag = "piasa",
     path = "/api/instances/{instance}",
-    method = delete,
     params(
         ("instance" = String, Path, description = "Instance name"),
     ),
@@ -501,9 +501,9 @@ async fn delete_instance(
 }
 
 #[utoipa::path(
+    post,
     tag = "piasa",
     path = "/api/actions/stop",
-    method = post,
     request_body = NodeActionPayload,
     responses(
         (status = 200, description = "Node stopped and unassigned", body = serde_json::Value),
@@ -543,9 +543,9 @@ async fn stop_node(
 }
 
 #[utoipa::path(
+    post,
     tag = "piasa",
     path = "/api/actions/start",
-    method = post,
     request_body = NodeActionPayload,
     responses(
         (status = 200, description = "Node started and assigned", body = serde_json::Value),
@@ -583,9 +583,9 @@ async fn start_node(
 }
 
 #[utoipa::path(
+    post,
     tag = "piasa",
     path = "/api/actions/factory-reset",
-    method = post,
     request_body = CreatePayload,
     responses(
         (status = 200, description = "Instance factory reset successfully", body = serde_json::Value),
@@ -618,6 +618,82 @@ async fn factory_reset(
 // ---------------------------------------------------------------------------
 // API Documentation
 // ---------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    tag = "docs",
+    path = "/redoc",
+    responses(
+        (status = 200, description = "Redoc API documentation UI"),
+    ),
+)]
+async fn redoc_ui() -> impl IntoResponse {
+    Html(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PIASA API Docs (Redoc)</title>
+    <script src="https://cdn.jsdelivr.net/npm/redoc@next/bundles/redoc.standalone.js"></script>
+    <style> body { margin: 0; padding: 0; } </style>
+</head>
+<body>
+    <redoc spec-url="/openapi.json"></redoc>
+</body>
+</html>"#)
+}
+
+#[utoipa::path(
+    get,
+    tag = "docs",
+    path = "/openapi.json",
+    responses(
+        (status = 200, description = "OpenAPI specification in JSON format"),
+    ),
+)]
+async fn openapi_json() -> impl IntoResponse {
+    let doc = api_doc::ApiDoc::openapi();
+    match doc.to_json() {
+        Ok(json_str) => (
+            StatusCode::OK,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            json_str
+        ),
+        Err(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            [(axum::http::header::CONTENT_TYPE, "application/json")],
+            String::from("{\"error\":\"Failed to serialize OpenAPI spec\"}")
+        ),
+    }
+}
+
+#[utoipa::path(
+    get,
+    tag = "docs",
+    path = "/scalar",
+    responses(
+        (status = 200, description = "Scalar API documentation UI"),
+    ),
+)]
+async fn scalar_ui() -> impl IntoResponse {
+    Html(r#"<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PIASA API Docs</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.111/dist/element/css/full-bundle.css">
+</head>
+<body>
+    <scalar-api-reference
+        spec-url="/openapi.json"
+        darkMode
+        proxy-url="https://api.scalar.com/request-proxy"
+    ></scalar-api-reference>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.111/dist/element/index.min.js"></script>
+</body>
+</html>"#)
+}
 
 mod api_doc {
     use super::*;
@@ -657,8 +733,6 @@ mod api_doc {
 // ---------------------------------------------------------------------------
 
 fn create_router() -> Router {
-    let doc = api_doc::ApiDoc::openapi();
-
     let cors = CorsLayer::new()
         .allow_origin(tower_http::cors::Any)
         .allow_methods([
@@ -675,12 +749,10 @@ fn create_router() -> Router {
             axum::http::header::ORIGIN,
         ]);
 
-    let swagger_ui = utoipa_swagger_ui::SwaggerUi::new("/swagger")
-        .with_url("/", utoipa_swagger_ui::OASUrl::new("PIASA API", "/api-docs/openapi.json"));
-
     Router::new()
-        .merge(utoipa_redoc::RedocWithOpenApi::new("/redoc", doc))
-        .merge(swagger_ui)
+        .route("/openapi.json", get(openapi_json))
+        .route("/scalar", get(scalar_ui))
+        .route("/redoc", get(redoc_ui))
         .route("/api/images", get(get_images))
         .route("/api/instances", get(get_instances))
         .route("/api/instances", post(create_instance))

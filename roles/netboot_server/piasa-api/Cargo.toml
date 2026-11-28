@@ -14,5 +14,3 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 regex = "1"
 utoipa = { version = "4", features = ["axum_extras"] }
 utoipa-gen = "4"
-utoipa-redoc = "4"
-utoipa-swagger-ui = { version = "4", features = ["axum"] }
