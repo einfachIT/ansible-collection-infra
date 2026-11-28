@@ -682,19 +682,16 @@ async fn scalar_ui() -> impl IntoResponse {
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>PIASA API Docs</title>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.111/dist/element/css/full-bundle.css">
 </head>
 <body>
     <scalar-api-reference
         spec-url="/openapi.json"
         darkMode
-        proxy-url="https://api.scalar.com/request-proxy"
     ></scalar-api-reference>
-    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.25.111/dist/element/index.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@scalar/api-reference@latest/dist/index.js"></script>
 </body>
 </html>"#)
 }
-
 mod api_doc {
     use super::*;
 
