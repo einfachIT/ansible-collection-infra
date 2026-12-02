@@ -4,3 +4,6 @@
 *.tar.gz
 *.icloud
 *.DS_Store
+.ansible/
+dist/
+target/

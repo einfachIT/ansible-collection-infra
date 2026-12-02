@@ -1,0 +1,15 @@
+[Unit]
+Description=PIASA API Service
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/piasa-api
+Environment=PIAAS_DATA_DIR=/data
+StandardOutput=journal
+StandardError=journal
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

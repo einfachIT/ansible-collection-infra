@@ -104,3 +104,46 @@
     src: "enable_vnc_access.sh"
     dest: "{{ piaas_config_root }}/"
     mode: 0744
+
+# -------------------------
+# CLI Tools: piaas_image & piaas_instance (netboot version)
+# -------------------------
+
+- name: Install piaas_image script
+  ansible.builtin.template:
+    src: "piaas_image.j2"
+    dest: /usr/local/bin/piaas_image
+    mode: '0755'
+
+- name: Install piaas_instance script
+  ansible.builtin.template:
+    src: "piaas_instance.j2"
+    dest: /usr/local/bin/piaas_instance
+    mode: '0755'
+
+# -------------------------
+# PIASA API (Rust)
+# The binary is expected to be built first via:
+#   ansible-playbook playbooks/build_piasa_api.yml
+# The build playbook puts it into dist/piasa-api.
+# The role copies it from there.
+# -------------------------
+
+- name: Deploy PIASA API binary (static musl)
+  ansible.builtin.copy:
+    src: dist/piasa-api
+    dest: /usr/local/bin/piasa-api
+    mode: '0755'
+
+- name: Install PIASA API systemd service
+  ansible.builtin.copy:
+    src: piasa-api.service
+    dest: /etc/systemd/system/piasa-api.service
+    mode: '0644'
+
+- name: Enable and start PIASA API service
+  ansible.builtin.systemd:
+    name: piasa-api
+    enabled: true
+    state: started
+    daemon_reload: true

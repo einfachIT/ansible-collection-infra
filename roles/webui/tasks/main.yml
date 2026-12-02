@@ -35,10 +35,10 @@
     mode: "0644"
     content: '# mount configuration for the piaas'
 
-- name: Copy cli scripts
+- name: Copy cli scripts to legacy
   ansible.builtin.template:
     src: "{{ item }}.j2"
-    dest: "/usr/sbin/{{ item }}"
+    dest: "/usr/sbin/{{ item }}_legacy"
     owner: root
     group: root
     mode: '0744'
@@ -55,95 +55,6 @@
     mode: '0644'
   notify:
     Start piaas mount service
-
-- name: Create local data directory for Redis container persistence
-  ansible.builtin.file:
-    path: "{{ webui_redis_data_dir }}"
-    state: directory
-    mode: '0755'
-  when: webui_redis_enabled
-
-- name: Deploy Redis Docker Container
-  community.docker.docker_container:
-    name: "{{ webui_redis_container_name }}"
-    image: "{{ webui_redis_image }}"
-    state: started
-    restart_policy: always
-    # Bind only to 127.0.0.1 on the host to keep Redis traffic hidden from external networks
-    published_ports:
-      - "127.0.0.1:{{ webui_redis_port }}:6379"
-    volumes:
-      - "{{ webui_redis_data_dir }}:/data"
-    command: "redis-server --appendonly yes" # Enables persistent storage tracking
-  when: webui_redis_enabledA
-
-- name: Deploy Traefik Route Manager Container
-  community.docker.docker_container:
-    name: "{{ webui_trm_container_name }}"
-    image: "{{ webui_trm_image }}"
-    state: started
-    restart_policy: always
-    published_ports:
-      - "127.0.0.1:{{ webui_trm_port }}:8080" # Maps local host port to internal app port
-    env:
-      AUTH_TOKEN: "{{ webui_trm_auth_token }}" # Explicit security token requirement
-    volumes:
-      # Mounts the exact host dynamic folder into the container's watch zone
-      - "{{ webui_traefik_dynamic_dir }}:/app/config" 
-  when: webui_trm_enabled
- 
-- name: copy traeffic configuration
-  ansible.builtin.template:
-    src: "{{ item }}.j2"
-    dest: "/home/{{ piaas_user }}/{{ item }}.yml"
-    owner: root
-    group: root
-    mode: '0644'
-    force: true
-  loop:
-   - traefik
-  notify:
-    - Restart traefik
-
-- name: Create traeffic certs docker volume
-  community.docker.docker_volume:
-    name: traefik_certs
-
-- name: Install traefik container
-  community.general.docker_container:
-    name: "traefik"
-    image: "traefik:latest"
-    restart_policy: "unless-stopped"
-    published_ports:
-      - "80:80"
-      - "443:443"
-    volumes:
-      - "/home/{{ piaas_user }}/traefik.yml:/etc/traefik/traefik.yml"
-      - "/home/{{ piaas_user }}/dynamic.yml:/etc/traefik/dynamic.yml"
-      - "/var/run/docker.sock:/var/run/docker.sock"
-      - "traefik_certs:/certs"
-
-- name: Create guacamole config docker volume
-  community.docker.docker_volume:
-    name: guac_config
-
-- name: Install guacamole with docker
-  community.docker.docker_container:
-    name: guacamole
-    image: flcontainers/guacamole
-    restart_policy: unless-stopped
-    volumes:
-      - guac_config:/config
-    env:
-      EXTENSIONS: "auth-quickconnect,auth-openid"
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.guacamole.rule: "Host(`guacamole.{{ piaas_external_fqdn }}`)"
-      traefik.http.routers.guacamole.entrypoints: "websecure"
-      traefik.http.routers.guacamole.tls: "true"
-      traefik.http.routers.guacamole.tls.certresolver: "epicresolver"
-      traefik.http.routers.guacamole.service: "guacamoleService"
-      traefik.http.services.guacamoleService.loadBalancer.server.port: "8080"
 
 - name: Create cgi-bin directory
   ansible.builtin.file:
@@ -177,74 +88,4 @@
   when:
     - piaas_nodes is defined
     - piaas_nodes | length > 0
-
-
-#- name: Create uptime-kuma docker volume
-#  community.docker.docker_volume:
-#    name: kuma-data
-#
-#- name: Install uptime-kuma with docker
-#  community.docker.docker_container:
-#    name: uptime-kuma
-#    image: louislam/uptime-kuma:1
-#    restart_policy: unless-stopped
-#    volumes:
-#      - "/var/run/docker.sock:/var/run/docker.sock"
-#      - kuma-data:/app/data
-#    labels:
-#      traefik.enable: "true"
-#      traefik.http.routers.uptime-kuma.rule: "Host(`uptime-kuma.einfachit.ipv64.net`)"
-#      traefik.http.routers.uptime-kuma.entrypoints: "websecure"
-#      traefik.http.routers.uptime-kuma.tls: "true"
-#      traefik.http.routers.uptime-kuma.tls.certresolver: "epicresolver"
-#        #traefik.http.services.uptime-kuma.loadbalancer.server.port: "3001"
-#
-#- name: Create ntfy cache docker volume
-#  community.docker.docker_volume:
-#    name: ntfy-cache
-#
-#- name: Install ntfy with docker
-#  community.docker.docker_container:
-#    name: ntfy
-#    image: binwiederhier/ntfy
-#    command: serve --cache-file /var/cache/ntfy/cache.db
-#    restart_policy: unless-stopped
-#    labels:
-#      traefik.enable: "true"
-#      traefik.http.routers.ntfy.rule: "Host(`ntfy.einfachit.ipv64.net`)"
-#      traefik.http.routers.ntfy.entrypoints: "websecure"
-#      traefik.http.routers.ntfy.tls: "true"
-#      traefik.http.routers.ntfy.tls.certresolver: "epicresolver"
-#    env:
-#      NTFY_BEHIND_PROXY: "true"
-#    volumes:
-#      - ntfy-cache:/var/cache/ntfy
-#
-#- name: Create syncthing data volume
-#  community.docker.docker_volume:
-#    name: syncthing_data
-#
-#- name: Install syncthing container
-#  community.docker.docker_container:
-#    name: syncthing
-#    image: syncthing/syncthing
-#    restart_policy: unless-stopped
-#    labels:
-#      traefik.enable: "true"
-#      traefik.http.routers.syncthing.rule: "Host(`syncthing.einfachit.ipv64.net`)"
-#      traefik.http.routers.syncthing.entrypoints: "websecure"
-#      traefik.http.routers.syncthing.tls: "true"
-#      traefik.http.routers.syncthing.tls.certresolver: "epicresolver"
-#      #- traefik.http.routers.syncthing.tls.domains[0].main: myserver.net
-#      #- traefik.http.routers.syncthing.tls.domains[0].sans: *.myserver.net
-#      traefik.http.services.syncthingService.loadbalancer.server.port: "8384"
-#      traefik.http.routers.syncthing.middlewares: "auth@file"
-#    env:
-#      PUID: "1000"
-#      PGID: "1000"
-#    published_ports:
-#      - "22000:22000"
-#      - "21027:21027/udp"
-#    volumes:
-#      - syncthing_data:/var/syncthing
 

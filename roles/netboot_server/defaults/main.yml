@@ -1,3 +1,5 @@
+piaas_user: "{{ ansible_user }}"
+piaas_ip_address: "{{ ansible_default_ipv4.address }}"
 piaas_dhcp_range: "{{ ansible_facts['eth0']['ipv4']['network'] }},proxy"
 piaas_data_dir: "/data"
 piaas_tftp_root: "{{ piaas_data_dir }}/tftpboot"
